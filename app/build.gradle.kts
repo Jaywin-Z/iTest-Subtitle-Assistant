@@ -9,8 +9,8 @@ android {
         applicationId = "com.example.itestsubtitle"
         minSdk = 29
         targetSdk = 35
-        versionCode = 5
-        versionName = "5.0.0"
+        versionCode = 7
+        versionName = "5.2.0"
     }
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17
@@ -21,4 +21,5 @@ android {
 dependencies {
     implementation("com.alphacephei:vosk-android:0.3.47")
     implementation("androidx.documentfile:documentfile:1.0.1")
+    implementation("com.google.mlkit:translate:17.0.3")
 }

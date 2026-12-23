@@ -72,7 +72,7 @@ class MainActivity : Activity() {
         root.addView(preview, previewLp)
 
         val privacy = TextView(this).apply {
-            text = "隐私保护：默认使用 Vosk 本地识别，音频不会上传。在线翻译只发送识别出的英文字幕文本，不发送原始音频；在线语音识别为独立功能，当前尚未接入。请在翻译设置中配置可信的翻译服务。"
+            text = "隐私保护：Vosk 英文识别默认在本地运行，音频不会上传。中文翻译默认使用设备端 ML Kit 模型；首次下载模型需要网络，下载后可离线翻译。手动开启在线翻译时，仅发送英文字幕文本，不上传音频。"
             textSize = 14f; setTextColor(0xFF24466E.toInt())
             setPadding(dp(14), dp(12), dp(14), dp(12))
             background = android.graphics.drawable.GradientDrawable().apply { setColor(0xFFE0EFFF.toInt()); cornerRadius = dp(16).toFloat() }
@@ -80,7 +80,7 @@ class MainActivity : Activity() {
         root.addView(privacy)
 
         onlineSwitch = Switch(this).apply {
-            text = "联网语音识别（v5.0 尚未接入）"
+            text = "联网语音识别（v5.2 尚未接入）"
             isChecked = SubtitleStore.isOnlineRequested(this@MainActivity)
             setOnCheckedChangeListener { _, checked ->
                 if (checked) {
@@ -93,18 +93,31 @@ class MainActivity : Activity() {
         }
         root.addView(onlineSwitch)
         val bilingualSwitch = Switch(this).apply {
-            text = "在线双语翻译（发送英文字幕文本）"
+            text = "双语字幕（默认使用本地翻译）"
             setTextColor(0xFF142B50.toInt())
-            isChecked = getSharedPreferences("ui", MODE_PRIVATE).getBoolean("bilingual", true) &&
-                getSharedPreferences("translation", MODE_PRIVATE).getBoolean("enabled", true)
+            isChecked = getSharedPreferences("ui", MODE_PRIVATE).getBoolean("bilingual", true)
             setOnCheckedChangeListener { _, checked ->
                 getSharedPreferences("ui", MODE_PRIVATE).edit().putBoolean("bilingual", checked).apply()
-                getSharedPreferences("translation", MODE_PRIVATE).edit().putBoolean("enabled", checked).apply()
-                Toast.makeText(this@MainActivity, if (checked) "已开启在线翻译：只发送英文字幕文本" else "已关闭中文翻译，仅显示英文", Toast.LENGTH_SHORT).show()
+                Toast.makeText(this@MainActivity, if (checked) "已开启双语字幕：优先使用本地翻译" else "已关闭中文翻译", Toast.LENGTH_SHORT).show()
             }
         }
         root.addView(bilingualSwitch)
+        val onlineTranslationSwitch = Switch(this).apply {
+            text = "使用在线翻译（发送英文字幕文本）"
+            setTextColor(0xFF142B50.toInt())
+            isChecked = getSharedPreferences("translation", MODE_PRIVATE).getBoolean("online_enabled", false)
+            setOnCheckedChangeListener { _, checked ->
+                getSharedPreferences("translation", MODE_PRIVATE).edit().putBoolean("online_enabled", checked).apply()
+                Toast.makeText(this@MainActivity, if (checked) "已开启在线翻译：仅发送英文字幕文本，不上传音频" else "已切换为本地翻译", Toast.LENGTH_LONG).show()
+            }
+        }
+        root.addView(onlineTranslationSwitch)
+        root.addView(TextView(this).apply {
+            text = "本地翻译首次使用需要联网下载英中模型；下载完成后可离线翻译。在线翻译默认关闭。"
+            textSize = 13f; setTextColor(0xFF425875.toInt()); setPadding(0, dp(4), 0, dp(8))
+        })
         root.addView(button("在线翻译服务设置（地址 / API Key）") { showTranslationSettings() })
+        root.addView(button("悬浮窗尺寸：小 / 中 / 大") { showOverlaySizeSettings() })
         root.addView(button("字幕设置：字体 / 颜色 / 透明度") { showSubtitleSettings() })
 
         status = TextView(this).apply {
@@ -147,6 +160,13 @@ class MainActivity : Activity() {
         })
         historyBox = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         root.addView(historyBox)
+        root.addView(TextView(this).apply {
+            text = "制作人：Jyan"
+            textSize = 16f; gravity = Gravity.CENTER
+            setTextColor(0xFF1469E1.toInt())
+            setPadding(0, dp(24), 0, dp(8))
+            setTypeface(typeface, android.graphics.Typeface.BOLD)
+        })
         setContentView(scroll)
         renderHistory()
     }
@@ -187,6 +207,21 @@ class MainActivity : Activity() {
         }
     }
 
+    private fun showOverlaySizeSettings() {
+        val labels = arrayOf("小窗（约 260dp）", "中窗（约 320dp）", "大窗（约 380dp）")
+        val prefs = getSharedPreferences("ui", MODE_PRIVATE)
+        val current = prefs.getInt("overlay_size", 1).coerceIn(0, 2)
+        android.app.AlertDialog.Builder(this)
+            .setTitle("悬浮窗预设尺寸")
+            .setSingleChoiceItems(labels, current) { dialog, which ->
+                prefs.edit().putInt("overlay_size", which).remove("overlay_width").remove("overlay_height").apply()
+                Toast.makeText(this, "尺寸已保存；重新打开悬浮窗后生效", Toast.LENGTH_SHORT).show()
+                dialog.dismiss()
+            }
+            .setNegativeButton("取消", null)
+            .show()
+    }
+
     private fun showTranslationSettings() {
         val prefs = getSharedPreferences("translation", MODE_PRIVATE)
         val box = LinearLayout(this).apply {
@@ -194,14 +229,14 @@ class MainActivity : Activity() {
             setPadding(dp(20), dp(8), dp(20), dp(4))
         }
         box.addView(TextView(this).apply {
-            text = "兼容 LibreTranslate API 的服务。仅发送已识别的英文字幕文本，不上传音频。建议使用你信任的 HTTPS 服务。"
+            text = "仅在手动开启在线翻译时使用。只发送已识别的英文字幕文本，不上传音频。HTTP 400 通常表示服务商要求 API Key 或接口地址不匹配。"
             textSize = 13f
             setTextColor(0xFF425875.toInt())
         })
         val endpoint = EditText(this).apply {
-            hint = "服务地址，例如 https://libretranslate.com"
+            hint = "服务商提供的 HTTPS API 根地址"
             setSingleLine(true)
-            setText(prefs.getString("endpoint", "https://libretranslate.com"))
+            setText(prefs.getString("endpoint", ""))
         }
         box.addView(endpoint)
         val key = EditText(this).apply {
@@ -221,8 +256,8 @@ class MainActivity : Activity() {
                 if (url.isBlank()) {
                     Toast.makeText(this, "请填写翻译服务地址", Toast.LENGTH_LONG).show()
                 } else {
-                    prefs.edit().putString("endpoint", url).putString("api_key", apiKey).apply()
-                    TranslationEngine().translate(this, "Hello, how are you?") { result ->
+                    prefs.edit().putString("endpoint", url.trimEnd('/')).putString("api_key", apiKey).apply()
+                    TranslationEngine().translateOnline(this, "Hello, how are you?") { result ->
                         Toast.makeText(this, result ?: "在线翻译测试失败", Toast.LENGTH_LONG).show()
                     }
                 }

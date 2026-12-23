@@ -55,7 +55,7 @@ jobs:
         if: success()
         uses: actions/upload-artifact@v4
         with:
-          name: iTest-Subtitle-Assistant-v5.0.0-debug-apk
+          name: iTest-Subtitle-Assistant-v5.2.0-debug-apk
           path: app/build/outputs/apk/debug/app-debug.apk
           if-no-files-found: error
           retention-days: 14
@@ -64,7 +64,7 @@ jobs:
         if: failure()
         uses: actions/upload-artifact@v4
         with:
-          name: iTest-v5.0.0-build-diagnostics
+          name: iTest-v5.2.0-build-diagnostics
           path: |
             **/build/reports/**
             **/build/outputs/logs/**

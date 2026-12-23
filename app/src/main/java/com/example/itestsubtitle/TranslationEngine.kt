@@ -1,6 +1,13 @@
 package com.example.itestsubtitle
 
 import android.content.Context
+import android.os.Handler
+import android.os.Looper
+import com.google.mlkit.common.model.DownloadConditions
+import com.google.mlkit.nl.translate.TranslateLanguage
+import com.google.mlkit.nl.translate.Translation
+import com.google.mlkit.nl.translate.Translator
+import com.google.mlkit.nl.translate.TranslatorOptions
 import org.json.JSONObject
 import java.io.BufferedReader
 import java.io.InputStreamReader
@@ -11,21 +18,49 @@ import java.net.URLEncoder
 import kotlin.concurrent.thread
 
 /**
- * Online English -> Simplified Chinese translation.
- * Only recognized subtitle TEXT is sent. Audio is never sent by this class.
- * Compatible with LibreTranslate-style /translate endpoints.
+ * Offline-first English -> Simplified Chinese translation.
+ * ML Kit downloads its language model on first use; after download, translation runs on-device.
+ * Online LibreTranslate is available only when the user explicitly enables it.
  */
 class TranslationEngine {
-    fun translate(context: Context, english: String, callback: (String?) -> Unit) {
+    @Volatile private var translator: Translator? = null
+    private val main = Handler(Looper.getMainLooper())
+
+    fun translateLocal(context: Context, english: String, callback: (String?) -> Unit) {
+        try {
+            val active = translator ?: run {
+                val options = TranslatorOptions.Builder()
+                    .setSourceLanguage(TranslateLanguage.ENGLISH)
+                    .setTargetLanguage(TranslateLanguage.CHINESE)
+                    .build()
+                Translation.getClient(options).also { translator = it }
+            }
+            active.downloadModelIfNeeded(DownloadConditions.Builder().build())
+                .addOnSuccessListener {
+                    active.translate(english)
+                        .addOnSuccessListener { result -> callback(result) }
+                        .addOnFailureListener { e -> callback("本地翻译失败：${e.localizedMessage ?: "请稍后重试"}") }
+                }
+                .addOnFailureListener { e ->
+                    callback("本地翻译模型下载失败：请检查网络后重试。${e.localizedMessage ?: ""}")
+                }
+        } catch (e: Exception) {
+            main.post { callback("本地翻译初始化失败：${e.localizedMessage ?: "未知错误"}") }
+        }
+    }
+
+    fun translateOnline(context: Context, english: String, callback: (String?) -> Unit) {
         val prefs = context.getSharedPreferences("translation", Context.MODE_PRIVATE)
-        val base = prefs.getString("endpoint", "https://libretranslate.com")!!.trim().trimEnd('/')
+        val base = prefs.getString("endpoint", "")!!.trim().trimEnd('/')
         val apiKey = prefs.getString("api_key", "")!!.trim()
+        if (base.isBlank()) {
+            callback("未设置在线翻译服务地址")
+            return
+        }
         thread(name = "iTest-Online-Translate") {
             var connection: HttpURLConnection? = null
             try {
-                require(base.startsWith("https://")) {
-                    "为保护字幕文本，翻译服务必须使用 HTTPS 地址"
-                }
+                require(base.startsWith("https://")) { "翻译服务必须使用 HTTPS 地址" }
                 connection = (URL("$base/translate").openConnection() as HttpURLConnection).apply {
                     requestMethod = "POST"
                     connectTimeout = 10000
@@ -34,12 +69,7 @@ class TranslationEngine {
                     setRequestProperty("Content-Type", "application/x-www-form-urlencoded; charset=UTF-8")
                     setRequestProperty("Accept", "application/json")
                 }
-                val fields = linkedMapOf(
-                    "q" to english,
-                    "source" to "en",
-                    "target" to "zh",
-                    "format" to "text"
-                )
+                val fields = linkedMapOf("q" to english, "source" to "en", "target" to "zh", "format" to "text")
                 if (apiKey.isNotBlank()) fields["api_key"] = apiKey
                 val body = fields.entries.joinToString("&") {
                     URLEncoder.encode(it.key, "UTF-8") + "=" + URLEncoder.encode(it.value, "UTF-8")
@@ -50,18 +80,19 @@ class TranslationEngine {
                 val response = BufferedReader(InputStreamReader(stream, Charsets.UTF_8)).use { it.readText() }
                 if (code !in 200..299) {
                     val detail = try { JSONObject(response).optString("error", response) } catch (_: Exception) { response }
-                    throw IllegalStateException("翻译服务 HTTP $code：${detail.take(180)}")
+                    throw IllegalStateException("HTTP $code：${detail.take(160)}；请检查服务商 API Key 和地址")
                 }
                 val translated = JSONObject(response).optString("translatedText").trim()
-                if (translated.isBlank()) throw IllegalStateException("翻译服务没有返回译文")
-                android.os.Handler(context.mainLooper).post { callback(translated) }
+                if (translated.isBlank()) error("翻译服务没有返回译文")
+                main.post { callback(translated) }
             } catch (e: Exception) {
-                android.os.Handler(context.mainLooper).post { callback("在线翻译失败：${e.message ?: "请检查网络和翻译服务设置"}") }
-            } finally {
-                connection?.disconnect()
-            }
+                main.post { callback("在线翻译失败：${e.message ?: "请检查网络和 API Key"}") }
+            } finally { connection?.disconnect() }
         }
     }
 
-    fun close() { /* HttpURLConnection is closed per request. */ }
+    fun close() {
+        try { translator?.close() } catch (_: Exception) {}
+        translator = null
+    }
 }

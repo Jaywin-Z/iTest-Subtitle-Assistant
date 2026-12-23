@@ -114,12 +114,18 @@ class CaptureService : Service() {
                             val text = JSONObject(r.result).optString("text")
                             if (text.isNotBlank()) {
                                 SubtitleStore.add(this@CaptureService, text)
-                                if (getSharedPreferences("ui", MODE_PRIVATE).getBoolean("bilingual", true) &&
-                                    getSharedPreferences("translation", MODE_PRIVATE).getBoolean("enabled", true)) {
+                                if (getSharedPreferences("ui", MODE_PRIVATE).getBoolean("bilingual", true)) {
                                     if (translationEngine == null) translationEngine = TranslationEngine()
                                     OverlayService.updateFinal(text, "正在翻译…")
-                                    translationEngine?.translate(this@CaptureService, text) { translated ->
-                                        OverlayService.updateFinal(text, translated ?: "在线翻译暂不可用；英文字幕仍已保存。")
+                                    val online = getSharedPreferences("translation", MODE_PRIVATE).getBoolean("online_enabled", false)
+                                    if (online) {
+                                        translationEngine?.translateOnline(this@CaptureService, text) { translated ->
+                                            OverlayService.updateFinal(text, translated ?: "在线翻译暂不可用；英文字幕仍已保存。")
+                                        }
+                                    } else {
+                                        translationEngine?.translateLocal(this@CaptureService, text) { translated ->
+                                            OverlayService.updateFinal(text, translated ?: "本地翻译暂不可用；英文字幕仍已保存。")
+                                        }
                                     }
                                 } else OverlayService.updateFinal(text, "")
                             }
