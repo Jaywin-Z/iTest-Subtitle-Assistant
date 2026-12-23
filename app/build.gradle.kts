@@ -5,12 +5,21 @@ plugins {
 android {
     namespace = "com.example.itestsubtitle"
     compileSdk = 35
+    compileOptions {
+        sourceCompatibility = JavaVersion.VERSION_17
+        targetCompatibility = JavaVersion.VERSION_17
+    }
     defaultConfig {
         applicationId = "com.example.itestsubtitle"
         minSdk = 29
         targetSdk = 35
         versionCode = 4
         versionName = "0.4.0"
+    }
+}
+kotlin {
+    compilerOptions {
+        jvmTarget.set(org.jetbrains.kotlin.gradle.dsl.JvmTarget.JVM_17)
     }
 }
 dependencies {
