@@ -72,7 +72,7 @@ class MainActivity : Activity() {
         root.addView(preview, previewLp)
 
         val privacy = TextView(this).apply {
-            text = "隐私保护：默认本地识别。当前版本未接入在线语音识别服务，音频不会上传。联网识别开关暂为预留项；字幕翻译使用 ML Kit 本地模型，首次下载模型需要网络。"
+            text = "隐私保护：默认使用 Vosk 本地识别，音频不会上传。在线翻译只发送识别出的英文字幕文本，不发送原始音频；在线语音识别为独立功能，当前尚未接入。请在翻译设置中配置可信的翻译服务。"
             textSize = 14f; setTextColor(0xFF24466E.toInt())
             setPadding(dp(14), dp(12), dp(14), dp(12))
             background = android.graphics.drawable.GradientDrawable().apply { setColor(0xFFE0EFFF.toInt()); cornerRadius = dp(16).toFloat() }
@@ -80,7 +80,7 @@ class MainActivity : Activity() {
         root.addView(privacy)
 
         onlineSwitch = Switch(this).apply {
-            text = "联网识别（预留功能，当前不可用）"
+            text = "联网语音识别（v5.0 尚未接入）"
             isChecked = SubtitleStore.isOnlineRequested(this@MainActivity)
             setOnCheckedChangeListener { _, checked ->
                 if (checked) {
@@ -93,15 +93,18 @@ class MainActivity : Activity() {
         }
         root.addView(onlineSwitch)
         val bilingualSwitch = Switch(this).apply {
-            text = "双语翻译（英文 + 中文）"
+            text = "在线双语翻译（发送英文字幕文本）"
             setTextColor(0xFF142B50.toInt())
-            isChecked = getSharedPreferences("ui", MODE_PRIVATE).getBoolean("bilingual", true)
+            isChecked = getSharedPreferences("ui", MODE_PRIVATE).getBoolean("bilingual", true) &&
+                getSharedPreferences("translation", MODE_PRIVATE).getBoolean("enabled", true)
             setOnCheckedChangeListener { _, checked ->
                 getSharedPreferences("ui", MODE_PRIVATE).edit().putBoolean("bilingual", checked).apply()
-                Toast.makeText(this@MainActivity, if (checked) "已开启双语字幕；首次需要下载离线翻译模型" else "已关闭中文翻译，仅显示英文", Toast.LENGTH_SHORT).show()
+                getSharedPreferences("translation", MODE_PRIVATE).edit().putBoolean("enabled", checked).apply()
+                Toast.makeText(this@MainActivity, if (checked) "已开启在线翻译：只发送英文字幕文本" else "已关闭中文翻译，仅显示英文", Toast.LENGTH_SHORT).show()
             }
         }
         root.addView(bilingualSwitch)
+        root.addView(button("在线翻译服务设置（地址 / API Key）") { showTranslationSettings() })
         root.addView(button("字幕设置：字体 / 颜色 / 透明度") { showSubtitleSettings() })
 
         status = TextView(this).apply {
@@ -182,6 +185,57 @@ class MainActivity : Activity() {
                 input.use { stream -> FileOutputStream(target).use { output -> stream.copyTo(output) } }
             }
         }
+    }
+
+    private fun showTranslationSettings() {
+        val prefs = getSharedPreferences("translation", MODE_PRIVATE)
+        val box = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(20), dp(8), dp(20), dp(4))
+        }
+        box.addView(TextView(this).apply {
+            text = "兼容 LibreTranslate API 的服务。仅发送已识别的英文字幕文本，不上传音频。建议使用你信任的 HTTPS 服务。"
+            textSize = 13f
+            setTextColor(0xFF425875.toInt())
+        })
+        val endpoint = EditText(this).apply {
+            hint = "服务地址，例如 https://libretranslate.com"
+            setSingleLine(true)
+            setText(prefs.getString("endpoint", "https://libretranslate.com"))
+        }
+        box.addView(endpoint)
+        val key = EditText(this).apply {
+            hint = "API Key（服务需要时填写）"
+            setSingleLine(true)
+            inputType = android.text.InputType.TYPE_CLASS_TEXT or android.text.InputType.TYPE_TEXT_VARIATION_PASSWORD
+            setText(prefs.getString("api_key", ""))
+        }
+        box.addView(key)
+        android.app.AlertDialog.Builder(this)
+            .setTitle("在线翻译设置")
+            .setView(box)
+            .setNegativeButton("取消", null)
+            .setNeutralButton("测试翻译") { _, _ ->
+                val url = endpoint.text.toString().trim()
+                val apiKey = key.text.toString().trim()
+                if (url.isBlank()) {
+                    Toast.makeText(this, "请填写翻译服务地址", Toast.LENGTH_LONG).show()
+                } else {
+                    prefs.edit().putString("endpoint", url).putString("api_key", apiKey).apply()
+                    TranslationEngine().translate(this, "Hello, how are you?") { result ->
+                        Toast.makeText(this, result ?: "在线翻译测试失败", Toast.LENGTH_LONG).show()
+                    }
+                }
+            }
+            .setPositiveButton("保存") { _, _ ->
+                val url = endpoint.text.toString().trim()
+                if (!url.startsWith("https://")) {
+                    Toast.makeText(this, "为保护字幕文本，地址必须以 https:// 开头", Toast.LENGTH_LONG).show()
+                } else {
+                    prefs.edit().putString("endpoint", url.trimEnd('/')).putString("api_key", key.text.toString().trim()).apply()
+                    Toast.makeText(this, "翻译服务设置已保存", Toast.LENGTH_SHORT).show()
+                }
+            }.show()
     }
 
     private fun showSubtitleSettings() {

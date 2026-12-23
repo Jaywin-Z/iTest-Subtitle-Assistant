@@ -1,13 +1,13 @@
-# 更新日志
+# Changelog
 
-## v0.4.0
-- 修复并强化 MediaProjection 启动参数处理及异常提示。
-- 加入 AudioRecord 缓冲区、初始化和录制状态检查。
-- 处理音频捕获意外中断，提示用户重新启动监听。
-- 优化录音线程与音频资源释放。
-- 移除未知音频用途匹配。
-- 更新 GitHub Actions 构建与 APK Artifact 上传。
-- 更新隐私说明、使用说明和排错文档。
+## 5.0.0
+- Switch English-to-Chinese subtitle translation to a configurable online LibreTranslate-compatible HTTPS API.
+- Send recognized English text only; never upload captured audio for translation.
+- Keep online speech recognition separate and unimplemented.
+- Align Java and Kotlin compilation targets to JVM 17.
+- Update CI artifact and diagnostic names.
 
-## v0.3.1
-- 修订 Android CI 构建配置与构建排错说明。
+## 0.4.0
+- Harden MediaProjection authorization, AudioRecord initialization and cleanup.
+- Improve capture failure messages and Android 13+ intent parcelable handling.
+- Add GitHub Actions APK artifact workflow.
